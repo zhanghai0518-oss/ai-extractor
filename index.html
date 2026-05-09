@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI信息提取</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部工具栏 -->
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <button id="aiSettings" class="btn btn-primary">
+          <span>🤖 AI配置</span>
+        </button>
+        <div class="ai-status" id="aiStatus">
+          <span class="status-dot"></span>
+          <span class="status-text">未配置</span>
+        </div>
+      </div>
+      <div class="toolbar-center">
+        <h1>AI信息提取 v1.0.0</h1>
+      </div>
+      <div class="toolbar-right">
+        <button id="importImages" class="btn btn-secondary">
+          <span>📷 导入文件</span>
+        </button>
+        <button id="importFolder" class="btn btn-secondary">
+          <span>📂 导入文件夹</span>
+        </button>
+        <button id="extractAll" class="btn btn-success" disabled>
+          <span>🚀 AI提取全部</span>
+        </button>
+        <button id="exportExcel" class="btn btn-warning" disabled>
+          <span>📊 导出Excel</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <div class="main-content">
+      <!-- 左侧文件列表 -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <h3>📁 文件列表</h3>
+          <span id="fileCount">0 个文件</span>
+        </div>
+        <div class="file-list" id="fileList">
+          <div class="empty-state">
+            <div class="empty-icon">📄</div>
+            <p>导入图片或PDF文件</p>
+          </div>
+        </div>
+        <div class="sidebar-footer">
+          <button id="clearAll" class="btn btn-text btn-danger">清空</button>
+        </div>
+      </aside>
+
+      <!-- 中间预览区 -->
+      <div class="preview-section">
+        <div class="preview-header">
+          <h3>图片预览</h3>
+          <span id="currentFileName" class="filename"></span>
+        </div>
+        <div class="preview-container" id="previewContainer">
+          <div class="empty-state">
+            <div class="empty-icon">🖼️</div>
+            <p>选择文件查看预览</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧配置区 -->
+      <div class="config-section">
+        <div class="config-header">
+          <h3>⚙️ 提取配置</h3>
+          <div class="config-actions">
+            <button id="importConfig" class="btn btn-text btn-small">📥 导入配置</button>
+            <button id="exportConfig" class="btn btn-text btn-small">📤 导出配置</button>
+          </div>
+        </div>
+        
+        <!-- 自然语言指令 -->
+        <div class="config-group">
+          <label>💬 自然语言指令</label>
+          <textarea id="naturalLanguagePrompt" placeholder="例如：提取文档中的所有金额、日期和公司名称，整理成表格格式..."></textarea>
+        </div>
+        
+        <!-- 字段配置 -->
+        <div class="config-group">
+          <label>📋 自定义字段</label>
+          <div class="field-list" id="fieldList">
+            <!-- 动态生成 -->
+          </div>
+          <div class="field-actions">
+            <button id="addField" class="btn btn-text btn-small">+ 添加字段</button>
+            <button id="addCommonFields" class="btn btn-text btn-small">+ 常用字段</button>
+          </div>
+        </div>
+        
+        <!-- 提取模式 -->
+        <div class="config-group">
+          <label>🎯 提取模式</label>
+          <select id="extractMode">
+            <option value="balanced">平衡模式（推荐）</option>
+            <option value="fast">快速模式（节省成本）</option>
+            <option value="accurate">精准模式（高准确率）</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部结果预览 -->
+    <div class="result-section">
+      <div class="result-header">
+        <h3>📊 提取结果预览 <span id="recordCount">(0条)</span></h3>
+        <div class="result-actions">
+          <button id="clearResults" class="btn btn-text btn-danger btn-small">清空结果</button>
+        </div>
+      </div>
+      <div class="result-container">
+        <table id="resultTable">
+          <thead>
+            <tr id="tableHeader">
+              <th>序号</th>
+              <th>来源文件</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr class="empty-row">
+              <td colspan="100">
+                <div class="empty-state small">
+                  <p>暂无数据</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI配置弹窗 -->
+  <div class="modal" id="aiModal" style="display:none;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>🤖 AI配置</h3>
+        <button class="modal-close" id="closeAiModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>AI平台选择</label>
+          <select id="aiPlatform">
+            <option value="openai">OpenAI (GPT-4/GPT-3.5)</option>
+            <option value="zhipu">智谱AI (GLM-4)</option>
+            <option value="alibaba">阿里通义千问</option>
+            <option value="baidu">百度文心一言</option>
+            <option value="custom">自定义API</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>API Key</label>
+          <input type="password" id="apiKey" placeholder="输入API Key">
+        </div>
+        
+        <div class="form-group" id="customApiGroup" style="display:none;">
+          <label>自定义API地址</label>
+          <input type="text" id="customApiUrl" placeholder="https://api.example.com/v1/chat/completions">
+        </div>
+        
+        <div class="form-group">
+          <label>模型选择</label>
+          <select id="aiModel">
+            <option value="gpt-4">GPT-4（推荐，高准确率）</option>
+            <option value="gpt-3.5-turbo">GPT-3.5（快速，低成本）</option>
+            <option value="glm-4">GLM-4（智谱）</option>
+            <option value="qwen-turbo">通义千问</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <button id="testConnection" class="btn btn-secondary">🔌 测试连接</button>
+          <span id="connectionStatus"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="cancelAiConfig" class="btn btn-secondary">取消</button>
+        <button id="saveAiConfig" class="btn btn-primary">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 进度弹窗 -->
+  <div class="modal" id="progressModal" style="display:none;">
+    <div class="modal-content small">
+      <div class="modal-header">
+        <h3>正在提取...</h3>
+      </div>
+      <div class="modal-body">
+        <div class="progress-info">
+          <span id="progressText">准备中...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div id="aiProgressLog" style="margin-top:10px;font-size:12px;color:#666;"></div>
+        <button id="cancelProgress" class="btn btn-text">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 引入依赖 -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4/dist/exceljs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
