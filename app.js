@@ -153,38 +153,136 @@ function onPlatformChange(e) {
   const platform = e.target.value;
   const customGroup = document.getElementById('customApiGroup');
   const modelSelect = dom.aiModel;
+  const modelGroup = modelSelect.parentElement;
   
   modelSelect.innerHTML = '';
   
   if (platform === 'openai') {
     modelSelect.innerHTML = '<option value="gpt-4">GPT-4（推荐）</option><option value="gpt-3.5-turbo">GPT-3.5（快速）</option>';
+    // 恢复为select
+    if (document.getElementById('customModelInput')) {
+      document.getElementById('customModelInput').remove();
+    }
+    modelSelect.style.display = 'block';
   } else if (platform === 'zhipu') {
-    modelSelect.innerHTML = '<option value="glm-4">GLM-4</option><option value="glm-3-turbo">GLM-3（快速）</option>';
+    modelSelect.innerHTML = '<option value="glm-4">GLM-4（推荐）</option><option value="glm-3-turbo">GLM-3（快速）</option>';
+    if (document.getElementById('customModelInput')) {
+      document.getElementById('customModelInput').remove();
+    }
+    modelSelect.style.display = 'block';
   } else if (platform === 'custom') {
     customGroup.style.display = 'block';
+    
+    // 自定义平台：创建可输入的文本框
+    modelSelect.style.display = 'none';
+    
+    let modelInput = document.getElementById('customModelInput');
+    if (!modelInput) {
+      modelInput = document.createElement('input');
+      modelInput.type = 'text';
+      modelInput.id = 'customModelInput';
+      modelInput.placeholder = '例如：Qzhou/glm-5';
+      modelInput.style.cssText = 'width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; margin-top: 5px;';
+      modelGroup.appendChild(modelInput);
+      
+      // 同步到 state.config.model
+      modelInput.addEventListener('change', (e) => {
+        state.config.model = e.target.value;
+      });
+    }
+    modelInput.value = state.config.model || '';
+    
+    // 显示帮助提示
+    let helpText = document.getElementById('customApiHelp');
+    if (!helpText) {
+      helpText = document.createElement('small');
+      helpText.id = 'customApiHelp';
+      helpText.className = 'api-help';
+      customGroup.appendChild(helpText);
+    }
+    helpText.innerHTML = '<br>💡 <strong>填写完整URL示例：</strong><br>• OpenAI格式: https://api.openai.com/v1/chat/completions<br>• 金山内部: http://model-hanhai-prod-kclaw.ai.kingsoft.com/chat/completions<br><br>⚠️ 注意：请填写完整端点URL';
   }
   
   if (platform !== 'custom') {
     customGroup.style.display = 'none';
+    if (document.getElementById('customApiHelp')) {
+      document.getElementById('customApiHelp').remove();
+    }
   }
 }
 
 // 测试AI连接
 async function testAiConnection() {
   dom.connectionStatus.textContent = '测试中...';
+  dom.connectionStatus.style.color = 'var(--warning)';
   
   try {
-    const result = await callAI('测试连接', '请回复"连接成功"', dom.aiPlatform.value, dom.apiKey.value, dom.aiModel.value);
+    const platform = dom.aiPlatform.value;
+    const apiKey = dom.apiKey.value;
     
-    if (result.success) {
-      dom.connectionStatus.textContent = '✅ 连接成功';
-      dom.connectionStatus.style.color = 'var(--success)';
+    // 自定义平台时，从输入框获取模型名称
+    let model;
+    if (platform === 'custom') {
+      const modelInput = document.getElementById('customModelInput');
+      model = modelInput ? modelInput.value : dom.aiModel.value;
     } else {
-      throw new Error(result.error);
+      model = dom.aiModel.value;
+    }
+    
+    console.log('=== AI连接测试 ===');
+    console.log('平台:', platform);
+    console.log('API Key:', apiKey ? '已填写' : '未填写');
+    console.log('模型:', model);
+    
+    if (platform === 'custom') {
+      console.log('自定义API地址:', state.config.customApiUrl);
+      
+      // 通过Node.js主进程调用API（绕过浏览器限制）
+      const apiUrl = state.config.customApiUrl.replace(/\/$/, '');
+      console.log('通过Node.js调用:', apiUrl);
+      
+      const result = await window.electronAPI.callAiApi({
+        url: apiUrl,
+        apiKey: apiKey,
+        model: model,
+        messages: [{ role: 'user', content: '请回复"连接成功"' }]
+      });
+      
+      console.log('API调用结果:', result);
+      
+      if (result.success && result.data && result.data.choices && result.data.choices[0]) {
+        const content = result.data.choices[0].message?.content || result.data.choices[0].text;
+        console.log('AI回复:', content);
+        dom.connectionStatus.textContent = '✅ 连接成功';
+        dom.connectionStatus.style.color = 'var(--success)';
+      } else {
+        throw new Error(result.error || 'API响应格式错误');
+      }
+    } else {
+      // 其他平台用原来的逻辑
+      if (!apiKey) {
+        throw new Error('请输入API Key');
+      }
+      
+      if (!model) {
+        throw new Error('请输入模型名称');
+      }
+      
+      const result = await callAI('测试连接', '请回复"连接成功"', platform, apiKey, model);
+      
+      if (result.success) {
+        dom.connectionStatus.textContent = '✅ 连接成功';
+        dom.connectionStatus.style.color = 'var(--success)';
+      } else {
+        dom.connectionStatus.textContent = '❌ ' + (result.error || '未知错误');
+        dom.connectionStatus.style.color = 'var(--danger)';
+        console.error('AI连接测试失败:', result.error);
+      }
     }
   } catch (error) {
     dom.connectionStatus.textContent = '❌ ' + error.message;
     dom.connectionStatus.style.color = 'var(--danger)';
+    console.error('AI连接测试失败:', error);
   }
 }
 
@@ -193,7 +291,14 @@ async function saveAiConfig() {
   state.config.aiPlatform = dom.aiPlatform.value;
   state.config.apiKey = dom.apiKey.value;
   state.config.customApiUrl = dom.customApiUrl.value;
-  state.config.model = dom.aiModel.value;
+  
+  // 自定义平台时，从输入框获取模型名称
+  if (state.config.aiPlatform === 'custom') {
+    const modelInput = document.getElementById('customModelInput');
+    state.config.model = modelInput ? modelInput.value : dom.aiModel.value;
+  } else {
+    state.config.model = dom.aiModel.value;
+  }
   
   await saveConfig();
   updateAiStatus();
@@ -480,11 +585,35 @@ function exportConfig() {
 
 async function callAI(text, prompt, platform, apiKey, model) {
   try {
-    let apiUrl, headers, body;
+    let apiUrl, headers, body, useLegacyFormat = false;
     
-    if (platform === 'openai' || platform === 'custom') {
-      apiUrl = platform === 'custom' ? state.config.customApiUrl : 'https://api.openai.com/v1/chat/completions';
+    if (platform === 'openai') {
+      apiUrl = 'https://api.openai.com/v1/chat/completions';
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey };
+      body = {
+        model: model,
+        messages: [
+          { role: 'system', content: '你是一个数据提取专家。请直接返回JSON格式结果。' },
+          { role: 'user', content: prompt + '\n\n文本内容：\n' + text }
+        ],
+        temperature: 0.1
+      };
+    } else if (platform === 'custom') {
+      // 自定义API - 直接使用用户填写的URL，不修改
+      apiUrl = state.config.customApiUrl;
+      
+      if (!apiUrl) {
+        throw new Error('请配置自定义API地址');
+      }
+      
+      // 只去掉末尾的斜杠
+      apiUrl = apiUrl.replace(/\/$/, '');
+      
+      console.log('调用自定义API:', apiUrl);
+      
+      headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey };
+      
+      // 默认使用新版 chat/completions 格式（messages参数）
       body = {
         model: model,
         messages: [
@@ -494,7 +623,7 @@ async function callAI(text, prompt, platform, apiKey, model) {
         temperature: 0.1
       };
     } else if (platform === 'zhipu') {
-      apiUrl = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+      apiUrl = 'https://open.bigmodel.cn/api/coding/paas/v4/chat/completions';
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey };
       body = {
         model: model,
@@ -504,19 +633,61 @@ async function callAI(text, prompt, platform, apiKey, model) {
         ],
         temperature: 0.1
       };
+    } else {
+      throw new Error('未知的AI平台: ' + platform);
     }
     
-    const response = await fetch(apiUrl, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+    const response = await fetch(apiUrl, { 
+      method: 'POST', 
+      headers: headers, 
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000)
+    });
     
     if (!response.ok) {
-      throw new Error('API错误: ' + response.status);
+      const errorText = await response.text();
+      console.error('API错误响应:', response.status, errorText);
+      
+      // 友好的错误提示
+      if (response.status === 404) {
+        throw new Error('API端点不存在(404)，请检查URL是否正确。可能需要VPN或内网访问。');
+      } else if (response.status === 401) {
+        throw new Error('认证失败(401)，请检查API Key是否正确');
+      } else if (response.status === 403) {
+        throw new Error('权限不足(403)，请检查API Key权限或网络访问权限');
+      } else if (response.status === 429) {
+        throw new Error('请求过于频繁(429)，请稍后重试');
+      } else if (response.status >= 500) {
+        throw new Error('服务器错误(' + response.status + ')，请稍后重试');
+      } else {
+        throw new Error('API错误 ' + response.status + ': ' + errorText.substring(0, 100));
+      }
+    }
+    
+    const contentType = response.headers.get('content-type');
+    if (!contentType || !contentType.includes('application/json')) {
+      const respText = await response.text();
+      throw new Error('API返回非JSON内容，可能是网络重定向或代理问题');
     }
     
     const result = await response.json();
-    const content = result.choices[0].message.content;
+    
+    // 处理新旧两种API响应格式
+    let content;
+    if (result.choices && result.choices[0]) {
+      // 新版: choices[0].message.content
+      // 旧版: choices[0].text
+      content = result.choices[0].message?.content || result.choices[0].text;
+    }
+    
+    if (!content) {
+      console.error('API响应格式异常:', result);
+      throw new Error('API响应格式错误: 无法提取内容');
+    }
     
     return { success: true, content };
   } catch (error) {
+    console.error('callAI错误:', error);
     return { success: false, error: error.message };
   }
 }

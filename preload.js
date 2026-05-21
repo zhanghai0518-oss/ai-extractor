@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveTempFile: (base64Data) => ipcRenderer.invoke('save-temp-file', base64Data),
   deleteTempFile: (filePath) => ipcRenderer.invoke('delete-temp-file', filePath),
   
+  // AI API调用（通过Node.js）
+  callAiApi: (params) => ipcRenderer.invoke('call-ai-api', params),
+  
   // 菜单事件
   onMenuImport: (callback) => ipcRenderer.on('menu-import', callback),
   onMenuExport: (callback) => ipcRenderer.on('menu-export', callback)

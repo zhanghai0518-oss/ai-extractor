@@ -13,7 +13,8 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      webSecurity: false  // 允许跨域请求
     },
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#f5f5f5'
@@ -172,6 +173,66 @@ ipcMain.handle('write-file', async (event, filePath, buffer) => {
   } catch (error) {
     return { success: false, error: error.message };
   }
+});
+
+// 通过Node.js调用AI API（绕过浏览器CORS限制）
+ipcMain.handle('call-ai-api', async (event, { url, apiKey, model, messages }) => {
+  const http = require('http');
+  const https = require('https');
+  
+  return new Promise((resolve, reject) => {
+    try {
+      const urlObj = new URL(url);
+      const isHttps = urlObj.protocol === 'https:';
+      const client = isHttps ? https : http;
+      const body = JSON.stringify({ model, messages, temperature: 0.1 });
+      
+      const options = {
+        hostname: urlObj.hostname,
+        port: urlObj.port || (isHttps ? 443 : 80),
+        path: urlObj.pathname + urlObj.search,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + apiKey,
+          'Content-Length': Buffer.byteLength(body)
+        }
+      };
+      
+      const req = client.request(options, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          console.log('API响应状态:', res.statusCode, '数据长度:', data.length);
+          if (res.statusCode === 200) {
+            try {
+              const result = JSON.parse(data);
+              resolve({ success: true, data: result });
+            } catch (e) {
+              resolve({ success: false, error: 'JSON解析失败: ' + data.substring(0, 200) });
+            }
+          } else {
+            resolve({ success: false, error: 'HTTP ' + res.statusCode + ': ' + data.substring(0, 200), status: res.statusCode });
+          }
+        });
+      });
+      
+      req.on('error', (e) => {
+        resolve({ success: false, error: e.message });
+      });
+      
+      // 设置30秒超时（API响应可能很慢）
+      req.setTimeout(30000, () => {
+        req.destroy();
+        resolve({ success: false, error: '请求超时(30秒)' });
+      });
+      
+      req.write(body);
+      req.end();
+    } catch (e) {
+      resolve({ success: false, error: e.message });
+    }
+  });
 });
 
 // 读取配置
